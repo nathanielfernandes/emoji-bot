@@ -22,8 +22,19 @@ const DONE = { running: 0, complete: 1, paused: 2 } as const;
 
 const running = new Set<string>();
 const stopping = new Set<string>();
-const progress = new Map<string, number>();
 const key = (guildId: string, channelId: string) => `${guildId}:${channelId}`;
+
+// snowflakes encode creation time, so the cursor tells us how far back we've reached
+const DISCORD_EPOCH = 1420070400000n;
+const snowflakeMs = (id: bigint): number => Number((id >> 22n) + DISCORD_EPOCH);
+
+type Live = {
+  channelId: string;
+  spanStart: number; // channel creation, the far end of the walk
+  cursor: bigint | null; // oldest message reached so far
+  processed: number;
+};
+const progress = new Map<string, Live>();
 
 type FetchableChannel = TextBasedChannel & { messages: any; id: string };
 
@@ -73,7 +84,12 @@ export async function backfillChannel(
 
   running.add(id);
   stopping.delete(id);
-  progress.set(id, 0);
+  progress.set(id, {
+    channelId: channel.id,
+    spanStart: snowflakeMs(channelId),
+    cursor: prog?.last_message_id ?? null,
+    processed: 0,
+  });
   // mark in-progress synchronously, so an abrupt shutdown leaves a resumable marker
   stmt.progressSet.run(
     guildId,
@@ -104,7 +120,11 @@ export async function backfillChannel(
 
       backfillBatch(guildId, channelId, messages, oldest, done, isGuildEmoji);
       processed += messages.length;
-      progress.set(id, processed);
+      const live = progress.get(id);
+      if (live) {
+        live.processed = processed;
+        live.cursor = oldest;
+      }
       if (exhausted || paused) break;
       before = String(oldest);
     }
@@ -148,8 +168,18 @@ export async function resumeBackfills(client: Client): Promise<void> {
 
 export const isBackfilling = (): boolean => running.size > 0;
 
-// live progress for the channels currently being walked
-export const backfillStatus = (): { channels: number; processed: number } => ({
-  channels: progress.size,
-  processed: [...progress.values()].reduce((a, b) => a + b, 0),
-});
+export type ChannelProgress = {
+  channelId: string;
+  processed: number;
+  reachedMs: number | null; // creation time of the oldest message reached
+  createdMs: number; // channel creation, the far end of the walk
+};
+
+// message density isn't uniform, so report concrete dates instead of a guessed eta
+export const backfillStatus = (): ChannelProgress[] =>
+  [...progress.values()].map((live) => ({
+    channelId: live.channelId,
+    processed: live.processed,
+    reachedMs: live.cursor ? snowflakeMs(live.cursor) : null,
+    createdMs: live.spanStart,
+  }));

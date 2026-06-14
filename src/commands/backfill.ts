@@ -1,5 +1,22 @@
-import { backfillChannel, backfillStatus, stopBackfills } from "../backfill";
+import {
+  backfillChannel,
+  backfillStatus,
+  stopBackfills,
+  type ChannelProgress,
+} from "../backfill";
 import type { Command } from "./types";
+
+// discord timestamp markup: <t:seconds:R> renders in each reader's own timezone
+const ts = (ms: number, style: "R" | "D"): string =>
+  `<t:${Math.floor(ms / 1000)}:${style}>`;
+
+const fmtLine = (p: ChannelProgress): string => {
+  const reached =
+    p.reachedMs === null
+      ? "starting"
+      : `back to ${ts(p.reachedMs, "D")} (${ts(p.reachedMs, "R")})`;
+  return `<#${p.channelId}>: ${p.processed} messages, ${reached} · channel created ${ts(p.createdMs, "R")}`;
+};
 
 export const backfill: Command = {
   name: "backfill",
@@ -7,11 +24,11 @@ export const backfill: Command = {
   async run({ guild, channel, args, reply }) {
     switch (args[0]?.toLowerCase()) {
       case "status": {
-        const { channels, processed } = backfillStatus();
+        const live = backfillStatus();
         await reply(
-          channels === 0
+          live.length === 0
             ? "no backfill running"
-            : `backfilling ${channels} channel(s), ${processed} messages so far`,
+            : `backfilling ${live.length} channel(s):\n${live.map(fmtLine).join("\n")}`,
         );
         return;
       }
