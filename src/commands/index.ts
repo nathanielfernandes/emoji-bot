@@ -4,12 +4,13 @@ import { backfill } from "./backfill";
 import { topemoji } from "./topemoji";
 import { topmsg } from "./topmsg";
 import { emojitop } from "./emojitop";
+import { emojiusage } from "./emojiusage";
 import { help } from "./help";
 
 export const PREFIX = "$";
 
 // register a command by adding it here
-export const commandList: Command[] = [help, backfill, topemoji, topmsg, emojitop];
+export const commandList: Command[] = [help, backfill, topemoji, topmsg, emojitop, emojiusage];
 
 const registry = new Map<string, Command>();
 for (const command of commandList) {
